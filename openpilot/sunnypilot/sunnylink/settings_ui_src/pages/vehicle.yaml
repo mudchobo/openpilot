@@ -27,6 +27,12 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+  - key: HyundaiRadarTracks
+    widget: toggle
+    title: Radar Tracks (Beta)
+    description: Palisade / Telluride 2023-24 HDA II only. Uses the front radar's object tracks for lead detection alongside the camera, and turns on the radar-dependent longitudinal jerk limits.
+    enablement:
+    - $ref: '#/macros/offroad'
 - id: subaru
   title: Subaru Settings
   description: ''

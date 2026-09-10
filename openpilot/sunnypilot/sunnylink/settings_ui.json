@@ -2219,6 +2219,17 @@
               "equals": true
             }
           ]
+        },
+        {
+          "key": "HyundaiRadarTracks",
+          "widget": "toggle",
+          "title": "Radar Tracks (Beta)",
+          "description": "Palisade / Telluride 2023-24 HDA II only. Uses the front radar's object tracks for lead detection alongside the camera, and turns on the radar-dependent longitudinal jerk limits.",
+          "enablement": [
+            {
+              "type": "offroad_only"
+            }
+          ]
         }
       ]
     },
