@@ -21,6 +21,10 @@ blacklist = [
   ".gitmodules",
   ".run/",
   ".idea/",
+
+  # jetlink: the comma imports the package and runs scripts/comma/; the rest of the
+  # submodule is the Jetson's, the Mac's and the phone's (jetlink docs/porting.md)
+  "^jetlink_repo/(?!jetlink/|scripts/comma/|LICENSE$|pyproject.toml$|README.md$)",
 ]
 
 # gets you through the blacklist
