@@ -1,3 +1,228 @@
+# carrotpilot — 팰리세이드 HDA II 개인 포크
+
+이 브랜치(`mudchobo/openpilot`의 `carrot-pal23-hda2`)는 [ajouatom/openpilot](https://github.com/ajouatom/openpilot)
+`carrot-wip`에 현대 팰리세이드 / 기아 텔루라이드 2023-24 HDA II (CAN/CAN FD 블렌디드) 지원을 더한
+개인용 포크입니다. 이 절 아래의 [carrotpilot 원래 README](#carrotpilot)는 upstream 그대로입니다.
+
+| | 저장소 | 브랜치 |
+|---|---|---|
+| 이 포크 (carrot 기반) — 장치에 설치 | `mudchobo/openpilot` | `carrot-pal23-hda2` |
+| 이 포크의 개발 브랜치 — 설치하지 않음 | `mudchobo/openpilot` | `carrot-pal23-hda2-dev` |
+| 같은 저장소의 sunnypilot 기반 포크 | `mudchobo/openpilot` | `pal23-hda2` |
+| upstream | `ajouatom/openpilot` | `carrot-wip` |
+
+2026-12-18에 `mudchobo/carrotpilot`의 `main`에서 이 브랜치로 옮겼습니다. 두 포크가 한 저장소에 있으므로
+장치에서는 설정 → 소프트웨어 → **Target Branch**만 바꾸면 carrot 기반과 sunnypilot 기반을 오갈 수 있습니다
+(아래 '차량(장치) 업데이트').
+
+`opendbc_repo`는 서브모듈이 아니라 이 브랜치 안의 일반 디렉터리입니다. 그래서 `pal23-hda2`와 달리
+opendbc 포크를 따로 두지 않고, 이 브랜치 하나만 정리하면 됩니다.
+
+## 브랜치 두 개: 개발용(커밋 1개) + 설치용(앞으로만 이동)
+
+| 브랜치 | 모양 | 푸시 |
+|---|---|---|
+| `carrot-pal23-hda2-dev` | `carrot/carrot-wip` 바로 위에 포크 커밋 **정확히 1개** | rebase 후 강제 푸시 |
+| `carrot-pal23-hda2` | 동기화마다 스냅샷 커밋 1개를 덧붙임. 트리는 `-dev`와 똑같음 | **일반 푸시만** (fast-forward) |
+
+```
+carrot-pal23-hda2-dev                       carrot-pal23-hda2
+xxxxxxxxx Palisade HDA II fork              zzzzzzzzz Sync to carrot-wip 9518ffdc5   <- 트리 = -dev
+9518ffdc5 Integrate Tesla Gen2 ... (#620)   yyyyyyyyy Sync to carrot-wip 67da04a7d
+...                                         ...
+```
+
+- `-dev`는 `git diff carrot/carrot-wip`이 곧 포크 전체이고, upstream 커밋은 원래 해시와 서명을 그대로 유지하며,
+  merge 커밋이 쌓이지 않습니다. 개발·검토·포크 목록(커밋 메시지)은 모두 이 브랜치에서 합니다.
+- 설치 브랜치는 강제 푸시하지 않습니다. Carrot Web의 git pull과 자동 업데이트가 `git merge --ff-only`로
+  동작하기 때문입니다. 강제 푸시하면 장치 업데이트가 매번 실패합니다.
+- 스냅샷 커밋의 부모는 **이전 설치 브랜치 tip 하나뿐**입니다. `-dev`나 `carrot-wip`을 두 번째 부모로 넣지
+  않습니다. carrot 설치 프로그램은 `--depth=1`로 클론하므로, 장치에 없는 이력을 부모로 넣으면 장치가 그 이력을
+  처음부터 전부 내려받습니다. 부모가 하나면 바뀐 파일만 내려받습니다(2026-12-21 얕은 클론으로 재현 확인).
+- 설치 브랜치의 `git log`에는 스냅샷만 보입니다. upstream 기록과 포크 커밋은 `-dev`에서 봅니다.
+
+이 저장소의 `upstream` remote는 `pal23-hda2`가 따라가는 sunnypilot입니다. carrot upstream은 `carrot`이라는
+이름의 remote로 따로 둡니다.
+
+```bash
+git remote add carrot https://github.com/ajouatom/openpilot.git
+```
+
+### upstream 따라가기
+
+`git merge carrot/carrot-wip`은 쓰지 않습니다. merge 커밋이 남고 동기화할 때마다 기록이 늘어납니다.
+대신 `-dev`의 포크 커밋 하나를 새 upstream 위에 다시 올리고, 그 결과를 설치 브랜치에 스냅샷으로 얹습니다.
+
+```bash
+git fetch carrot carrot-wip
+git fetch origin
+git checkout carrot-pal23-hda2-dev
+git rebase carrot/carrot-wip       # 커밋이 하나뿐이라 충돌도 한 번만 해결
+# 충돌 해결 → git add <파일> → git rebase --continue
+# 아래 '푸시 전 확인'을 실행한 뒤
+git push --no-verify --force-with-lease origin carrot-pal23-hda2-dev
+```
+
+이어서 설치 브랜치에 스냅샷을 얹습니다. 먼저 바뀐 것이 있는지 봅니다. `변경 없음`이 나오면 여기서 끝냅니다.
+
+```bash
+git diff --quiet origin/carrot-pal23-hda2 carrot-pal23-hda2-dev && echo "변경 없음"
+```
+
+바뀐 것이 있으면 아래 블록을 그대로 실행합니다.
+
+```bash
+SNAP=$(git commit-tree 'carrot-pal23-hda2-dev^{tree}' -p origin/carrot-pal23-hda2 \
+  -m "Sync to carrot-wip $(git rev-parse --short carrot/carrot-wip)" \
+  -m "Snapshot of carrot-pal23-hda2-dev $(git rev-parse --short carrot-pal23-hda2-dev). \
+The fork commit and upstream history live on carrot-pal23-hda2-dev.")
+git diff --stat carrot-pal23-hda2-dev $SNAP    # 아무것도 나오지 않아야 함
+git push --no-verify origin ${SNAP}:refs/heads/carrot-pal23-hda2
+git branch -f carrot-pal23-hda2 $SNAP
+```
+
+마지막 푸시가 `non-fast-forward`로 거절되면 다른 곳에서 설치 브랜치가 바뀐 것입니다. 강제로 덮지 말고
+`git fetch origin` 뒤 스냅샷 블록을 다시 실행합니다.
+
+이미 merge로 upstream을 받아 버렸다면, 작업 트리를 그대로 커밋 1개로 바꿀 수 있습니다. 현재 HEAD가
+`carrot/carrot-wip`을 모두 포함할 때만 씁니다(포함하지 않으면 upstream 변경이 되돌려집니다).
+
+```bash
+git merge-base --is-ancestor carrot/carrot-wip HEAD && echo ok   # ok가 나와야 함
+NEW=$(git commit-tree HEAD^{tree} -p carrot/carrot-wip -F msg.txt)
+git diff --stat carrot/carrot-wip $NEW    # 포크 변경만 보여야 함
+git reset --hard $NEW
+```
+
+### 포크에 기능을 더하거나 고칠 때
+
+- `carrot-pal23-hda2-dev`에 두 번째 커밋을 쌓지 않습니다. 변경은 그 커밋 하나에 합칩니다
+  (`git commit --amend`, 또는 작업 브랜치에서 `git rebase -i`/`git reset --soft carrot/carrot-wip` 뒤 다시 커밋).
+  `-dev`를 강제 푸시한 뒤 위의 스냅샷 블록으로 설치 브랜치에 반영합니다.
+- PR로 검토하려면 PR 브랜치도 `carrot/carrot-wip` + 커밋 1개(포크 전체) 모양으로 만들고 `-dev`를 대상으로 엽니다.
+  반영은 GitHub의 Merge 버튼(merge 커밋이 생김)이 아니라 그 브랜치를 `-dev`로 푸시한 뒤 스냅샷을 얹어서 합니다.
+
+  ```bash
+  git push --no-verify --force-with-lease origin <PR 브랜치>:carrot-pal23-hda2-dev
+  ```
+
+- **커밋 메시지는 포크의 목록입니다.** `-dev`의 커밋 메시지에 기능마다 한 절씩 두고, 기능을 더하거나 뺄 때 함께
+  고칩니다. upstream과 왜 다른지가 남는 유일한 기록입니다. 스냅샷 커밋 메시지는 짧게 둡니다.
+- 설치 브랜치(`carrot-pal23-hda2`)를 직접 고치거나 rebase하지 않습니다.
+
+## 차량(장치) 업데이트
+
+### 설정 화면의 Target Branch (권장)
+
+설정 → 소프트웨어 → **Target Branch**에서 `carrot-pal23-hda2`를 고르고 업데이트를 내려받은 뒤 재부팅합니다.
+sunnypilot 기반으로 돌아갈 때는 같은 자리에서 `pal23-hda2`를 고릅니다. 장치의 origin이
+`mudchobo/openpilot`이어야 목록에 두 브랜치가 모두 나옵니다.
+
+- 장치에는 항상 설치 브랜치 `carrot-pal23-hda2`를 고릅니다. `carrot-pal23-hda2-dev`는 강제 푸시되므로 고르지 않습니다.
+- 이 경로는 `updated`가 처리합니다. `git checkout --force -B <branch> FETCH_HEAD` 뒤 `git clean -xdff`와
+  `git submodule update`를 돌리므로 브랜치가 바뀌어도 따라가고, sunnypilot 서브모듈에만 있던 파일
+  (예: sunnypilot opendbc의 `opendbc/safety/can.h`, 남으면 `redefinition of 'dlc_to_len'`으로 빌드 실패)도 지웁니다.
+  모든 작업은 staging overlay에서 하므로, 실패하면 지금 버전 그대로 부팅됩니다.
+- carrot에서는 `SoftwareMenu`가 켜져 있을 때만 `updated`가 돕니다(기본값 1).
+- sunnypilot → carrot으로 바꾸면 `panda/.git`, `opendbc_repo/.git` 같은 서브모듈 연결 파일이 남습니다. 빌드에는
+  영향이 없습니다. carrot → sunnypilot으로 돌아가면 서브모듈 안에 carrot 빌드 결과물(무시된 파일)이 남을 수
+  있습니다. 빌드가 꼬이면 `git submodule foreach --recursive git clean -xdff`로 지웁니다.
+- 전환할 때마다 재부팅 후 장치가 다시 빌드하고, Panda 펌웨어(`safety_hyundai.h`)도 다시 빌드·기록됩니다.
+- 두 포크는 `/data/params`를 같이 씁니다. 모르는 키는 무시되고, 이름이 같은데 타입이 다른 키는
+  `LastGPSPosition`, `NavDestination` 두 개뿐입니다(2026-12-18 기준).
+
+### Carrot Web 도구
+
+- **git pull**과 자동 업데이트는 `git merge --ff-only`로 동작합니다. 설치 브랜치는 앞으로만 이동하므로 그대로 쓸 수
+  있습니다.
+- 2026-12-21 이전에는 설치 브랜치도 매번 강제 푸시했습니다. 그때 받은 커밋(`188e7cad4b`가 아닌 예전 커밋)에 있는
+  장치는 git pull이 실패하므로, 아래 '터미널에서 직접'의 한 번만 맞추기를 실행합니다. 그 뒤로는 git pull이 됩니다.
+- **저장소 초기화**는 origin을 `ajouatom/openpilot`으로 바꿉니다. 이 포크 장치에서 쓰면 upstream으로 돌아갑니다.
+
+### 터미널에서 직접
+
+장치에 SSH로 접속하거나, 빌드가 실패해 복구 화면이 떠 있으면 화면에 나온 `<장치 IP>:6999`를 같은 네트워크의
+브라우저로 열어 그 터미널에서 실행합니다.
+
+**한 번만 맞추기** — 장치가 예전에 강제 푸시된 커밋에 있어서 git pull이 실패할 때. 빌드 결과물을 지우지 않으므로
+재빌드가 짧습니다.
+
+```bash
+cd /data/openpilot
+git fetch --depth=1 origin carrot-pal23-hda2
+git reset --hard FETCH_HEAD
+sudo reboot
+```
+
+`--depth=1`을 빼지 않습니다. carrot 장치는 `--depth=1` 얕은 클론이라, 이력이 이어지지 않는 커밋을 그냥 fetch하면
+carrot 전체 이력을 처음부터 내려받습니다(2026-12-21 얕은 클론으로 재현 확인). 맞춘 뒤의 git pull은 이어지는
+스냅샷만 받으므로 `--depth`가 필요 없습니다.
+
+**처음부터 다시** — 빌드가 꼬였거나 sunnypilot 기반에서 넘어올 때. 빌드 결과물까지 지우므로 재빌드가 오래 걸립니다.
+
+```bash
+cd /data/openpilot
+git fetch --depth=1 origin carrot-pal23-hda2
+git checkout -f -B carrot-pal23-hda2 FETCH_HEAD
+git clean -xffd
+sudo reboot
+```
+
+origin이 아직 이전 저장소(`mudchobo/carrotpilot`, `ajouatom/openpilot` 등)라면 먼저 바꿉니다.
+이후로는 Target Branch로 전환할 수 있습니다.
+
+```bash
+cd /data/openpilot
+git remote set-url origin https://github.com/mudchobo/openpilot.git
+git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+git fetch --depth=1 origin carrot-pal23-hda2
+git checkout -f -B carrot-pal23-hda2 FETCH_HEAD
+git clean -xffd
+git status --short          # 아무것도 나오지 않아야 함
+sudo reboot
+```
+
+`git clean -xffd`는 저장소 안의 추적되지 않는 파일·무시된 빌드 결과물·중첩 저장소를 모두 지웁니다
+(Carrot Web의 저장소 초기화도 `git clean -xfd`를 씁니다). 빌드 결과물은 재부팅 후 다시 만들어집니다.
+
+## 주의할 점
+
+- **`AGENTS.md`는 upstream 개발자의 저장소 메모입니다.** 고치지 않습니다. upstream이 동기화마다 맨 위에 항목을
+  추가하므로 고치면 매번 충돌합니다. 그 안의 NAS 리플레이 배포·Wiki 푸시 같은 지시는 upstream 인프라용이라
+  이 포크에는 해당하지 않습니다.
+- **커밋 작성자는 `mudchobo`입니다.** 이 저장소의 `.git/config`에 `user.name mudchobo`,
+  `user.email 1011214+mudchobo@users.noreply.github.com`을 둡니다. 전역 gitconfig는 회사 계정이므로 섞이지 않게 합니다.
+- **upstream 커밋이 들어 있는 범위를 다시 쓰지 않습니다**(`git filter-branch`, upstream 구간을 포함한 rebase 등).
+  upstream 커밋의 해시와 GitHub 서명이 바뀌어 upstream과 갈라집니다.
+- 생성 DBC(`hyundai_palisade_2023_generated.dbc`, `hyundai_radar_210_21f_generated.dbc`)는 커밋하지 않습니다.
+  장치 빌드 때 `opendbc_repo/opendbc/dbc/SConscript`가 `dbc/generator/`에서 만듭니다.
+- **푸시는 `--no-verify`로 합니다.** 이 브랜치의 tip에는 LFS 포인터가 없지만(바이너리는 일반 Git 객체), carrot 기록에
+  옛 commaai LFS 포인터가 남아 있어서, LFS pre-push 훅이 그것을 이 저장소의 GitHub LFS(용량 초과)로 올리려다 실패합니다.
+
+## 푸시 전 확인
+
+```bash
+cd opendbc_repo
+
+# safety 라이브러리 (Linux는 scons, macOS는 직접 빌드)
+(cd opendbc/safety/tests/libsafety && clang -Wall -Werror -fno-builtin -std=gnu11 -Wfatal-errors \
+  -Wno-pointer-to-int-cast -I. -I../../board -I../.. -I../../.. -I../../../.. -shared -fPIC safety.c -o libsafety.so)
+
+# 블렌디드 전용 테스트 — 모두 통과해야 함
+python -m pytest opendbc/safety/tests/test_hyundai_can_canfd_blended.py \
+                 opendbc/car/hyundai/tests/test_can_canfd_blended.py
+```
+
+- 기존 현대 테스트(`opendbc/safety/tests/test_hyundai*.py`, `opendbc/car/hyundai/tests`, `opendbc/car/tests`)는
+  upstream에서도 실패하는 항목이 많습니다. 전부 통과를 기대하지 말고, `carrot/carrot-wip`에서 돌린 실패 목록과
+  비교해 **새로 실패한 항목이 없는지** 봅니다.
+- 차량 쪽 테스트는 `openpilot.common.params`(Cython)를 import합니다. 빌드되지 않은 macOS에서는 Params를 dict로
+  대신하는 작은 pytest 플러그인이 필요합니다.
+- `safety_hyundai.h`를 고쳤다면 `opendbc/safety/tests/misra/test_misra.sh`(cppcheck 필요)도 돌립니다.
+- 위 테스트는 로컬 검증일 뿐이고 실차 동작을 보장하지 않습니다.
+
+---
+
 # carrotpilot
 
 [한국어](#한국어) · [English](#english) · [简体中文](#简体中文)

@@ -270,7 +270,9 @@ class LatControlTorque(LatControl):
         nn_log = nn_input + nnff_setpoint_input + nnff_measurement_input
 
       else:
-        gravity_adjusted_lateral_accel = desired_lateral_accel - roll_compensation
+        # latAccelOffset corrects roll compensation bias from device roll misalignment relative to car roll.
+        # It is the learned value with LateralTorqueCustom=0 and the car's default (0) otherwise.
+        gravity_adjusted_lateral_accel = desired_lateral_accel - roll_compensation - self.torque_params.latAccelOffset
         torque_from_setpoint = self.torque_from_lateral_accel(LatControlInputs(setpoint, roll_compensation, CS.vEgo, CS.aEgo), self.torque_params,
                                                               lateral_jerk_setpoint, lateral_accel_deadzone, friction_compensation=self.use_nnff_lite, gravity_adjusted=False)
         torque_from_measurement = self.torque_from_lateral_accel(LatControlInputs(measurement, roll_compensation, CS.vEgo, CS.aEgo), self.torque_params,
