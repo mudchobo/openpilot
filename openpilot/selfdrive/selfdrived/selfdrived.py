@@ -26,6 +26,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
 
+from openpilot.sunnypilot import jetlink_adapter
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
@@ -154,7 +155,10 @@ class SelfdriveD:
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
-    self.ignored_processes = {'mapd', }
+    # jetlinkd exiting costs the big model, never engagement
+    self.ignored_processes = {'mapd', jetlink_adapter.OWNER}
+    # Jetlink's tracker of a large model that joins mid-drive and can leave again; None without jetlink
+    self.jetlink_swaps = jetlink_adapter.swap_events(DT_CTRL)
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote
@@ -216,6 +220,22 @@ class SelfdriveD:
       self.big_model_active = True
     if not self.enabled and not model_unavailable:
       self.big_model_active = False
+
+    # Jetlink: its large model swaps in only while nothing is in control (openpilot or MADS, MADS
+    # paused included, the adapter's engaged()), and the second after a swap is no-entry
+    if self.jetlink_swaps is not None:
+      model_ok = self.sm.alive['modelV2'] and self.sm.valid['modelV2']
+      flags = self.jetlink_swaps.update(model_ok, model_ok and self.sm['modelV2'].big, self.enabled or self.mads.enabled)
+      if flags.offer:
+        self.events_sp.add(custom.OnroadEventSP.EventName.bigModelAvailable)
+      if flags.link_lost:
+        self.events_sp.add(custom.OnroadEventSP.EventName.bigModelLinkLost)
+      if flags.no_entry or flags.chime:
+        self.events_sp.remove(custom.OnroadEventSP.EventName.bigModelReady)
+      if flags.no_entry:
+        self.events.add(EventName.bigModelLoading)
+      if flags.chime:
+        self.events_sp.add(custom.OnroadEventSP.EventName.bigModelReady)
 
     if self.sm.recv_frame['lateralManeuverPlan'] > 0:
       self.events.add(EventName.lateralManeuver)
@@ -443,7 +463,8 @@ class SelfdriveD:
     has_disable_events = self.events.contains(ET.NO_ENTRY) and (self.events.contains(ET.SOFT_DISABLE) or self.events.contains(ET.IMMEDIATE_DISABLE))
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
     warmup_sec = 5.
-    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec
+    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec \
+      or (self.jetlink_swaps is not None and self.jetlink_swaps.settling)  # a Jetlink switch drops a frame or two
     if not self.sm.all_checks() and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
       if not self.sm.all_alive():
         self.events.add(EventName.commIssue)

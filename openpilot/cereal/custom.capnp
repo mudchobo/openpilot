@@ -360,6 +360,8 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
+    bigModelAvailable @26;  # Jetlink: the large model is ready, re-engage to switch
+    bigModelLinkLost @27;  # Jetlink: the large model fell away while engaged, the small model drives on
   }
 }
 
