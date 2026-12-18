@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, Bi
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.ui_state import ui_state, device
+from openpilot.selfdrive.ui.sunnypilot import jetlink_ui
 from openpilot.selfdrive.ui.sunnypilot.model_info import (active_source, big_model_state, bundles_for_source, carrying_model,
                                                            default_model_name, model_cache_size_mb, model_info, queued_name,
                                                            refresh_in_progress, refresh_model_list)
@@ -99,8 +100,13 @@ class ModelsLayoutMici(NavScroller):
                                            description=tr("Adds a gentle nudge toward lane center on top of the model's own steering, stronger when " +
                                                           "lane lines are clear. Yields around obstacles. Not available with the Default model."))
 
+    # Jetlink: each press steps Off, USB, iOS, while parked
+    self.jetlink_btn = BigButton(tr("jetlink"), value=jetlink_ui.MODE_TITLES[jetlink_ui.link_mode()].lower())
+    self.jetlink_btn.set_click_callback(self._next_jetlink_mode)
+    self._jetlink_status = jetlink_ui.StatusLine()
+
     self.main_items = [self.current_model_info, self.select_model_btn, self.cancel_download_btn, self.refresh_btn, self.clear_cache_btn,
-                       self.blendful_toggle]
+                       self.blendful_toggle, self.jetlink_btn]
     self._scroller.add_widgets(self.main_items)
 
   @property
@@ -214,10 +220,25 @@ class ModelsLayoutMici(NavScroller):
     super().show_event()
     self.blendful_toggle.refresh()
 
+  def _next_jetlink_mode(self):
+    mode = jetlink_ui.link_mode()
+    if mode in jetlink_ui.PANEL_MODES:
+      jetlink_ui.set_link_mode((jetlink_ui.PANEL_MODES.index(mode) + 1) % len(jetlink_ui.PANEL_MODES))
+
+  def _update_jetlink(self):
+    mode = jetlink_ui.link_mode()
+    self.jetlink_btn.set_enabled(ui_state.is_offroad() and mode in jetlink_ui.PANEL_MODES)
+    status = self._jetlink_status.text()
+    phase = status.split(" · ")[0]  # the button has room for the phase only
+    value = jetlink_ui.MODE_TITLES[mode].lower() + (f" · {phase.lower()}" if phase and mode != "off" else "")
+    if self.jetlink_btn.value != value:
+      self.jetlink_btn.set_value(value)
+
   def _update_state(self):
     super()._update_state()
 
     self.select_model_btn.set_enabled(ui_state.is_offroad())
+    self._update_jetlink()
     self.cancel_download_btn.set_visible(False)
     self.current_model_info.current_model_header._shimmer = False
     self.current_model_info.info_header._shimmer = False

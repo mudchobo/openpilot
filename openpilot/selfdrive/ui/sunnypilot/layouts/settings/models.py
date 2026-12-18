@@ -12,6 +12,7 @@ from openpilot.cereal import custom
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle, resolve_bundle_by_ref
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import device, ui_state
+from openpilot.selfdrive.ui.sunnypilot import jetlink_ui
 from openpilot.selfdrive.ui.sunnypilot.model_info import (big_model_state, bundles_for_source, carrying_model, default_model_name,
                                                            model_cache_size_mb, queued_name, refresh_in_progress, refresh_model_list)
 from openpilot.system.ui.lib.multilang import tr
@@ -23,7 +24,7 @@ from openpilot.system.ui.widgets.toggle import ON_COLOR
 
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.lib.utils import NoElideButtonAction, ScrollingButtonAction
-from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp, option_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp, option_item_sp, multiple_button_item_sp
 from openpilot.system.ui.sunnypilot.widgets.download_status import download_status_item
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeOptionDialog, TreeNode, TreeFolder
 
@@ -111,7 +112,16 @@ class ModelsLayout(Widget):
                                         1, None, True, "", style.BUTTON_ACTION_WIDTH, None, True,
                                         lambda v: f"{v / 100:.2f} m")
 
-    self.items = [self.small_model_item, self.big_model_item, self.cancel_download_item, self.download_item, self.refresh_item, self.clear_cache_item,
+    self.jetlink_item = multiple_button_item_sp(
+      title=tr("Jetlink"),
+      description=tr(jetlink_ui.DESCRIPTION),
+      buttons=[jetlink_ui.MODE_TITLES[mode] for mode in jetlink_ui.PANEL_MODES],
+      callback=jetlink_ui.set_link_mode,
+    )
+    self._jetlink_status = jetlink_ui.StatusLine()
+
+    self.items = [self.small_model_item, self.big_model_item, self.jetlink_item, self.cancel_download_item, self.download_item, self.refresh_item,
+                  self.clear_cache_item,
                   self.blendful_toggle, self.lane_turn_desire_toggle, self.lane_turn_value_control, self.lagd_toggle, self.delay_control,
                   self.camera_offset]
 
@@ -371,6 +381,7 @@ class ModelsLayout(Widget):
     offroad = ui_state.is_offroad()
     self.small_model_item.action_item.set_enabled(offroad)
     self.big_model_item.action_item.set_enabled(offroad)
+    self._update_jetlink(offroad)
     self.small_model_item.set_description("" if offroad else tr("Only available when vehicle is off, or always offroad mode is on"))
 
     # manager is offroad-only, so an onroad clear would never be serviced
@@ -379,6 +390,17 @@ class ModelsLayout(Widget):
     # manager is offroad-only, so a refresh queued onroad would never be serviced
     self._refreshing = refresh_in_progress(self._refresh_start)
     self.refresh_item.action_item.set_enabled(offroad and not self._downloading and not self._refreshing)
+
+  def _update_jetlink(self, offroad: bool):
+    # changed offroad only, as jetlinkd and modeld read it as they start; Wi-Fi is set over SSH, so left alone here
+    mode = jetlink_ui.link_mode()
+    if mode in jetlink_ui.PANEL_MODES:
+      self.jetlink_item.action_item.set_selected_button(jetlink_ui.PANEL_MODES.index(mode))
+    self.jetlink_item.action_item.set_enabled(offroad and mode in jetlink_ui.PANEL_MODES)
+    status = self._jetlink_status.text()
+    description = tr(jetlink_ui.DESCRIPTION) + (f"<br><br><b>{status}</b>" if status else "")
+    if self.jetlink_item.description != description:
+      self.jetlink_item.set_description(description)
 
   def _render(self, rect):
     self._scroller.render(rect)
