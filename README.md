@@ -77,7 +77,7 @@ SNAP=$(git commit-tree 'carrot-pal23-hda2-dev^{tree}' -p origin/carrot-pal23-hda
   -m "Snapshot of carrot-pal23-hda2-dev $(git rev-parse --short carrot-pal23-hda2-dev). \
 The fork commit and upstream history live on carrot-pal23-hda2-dev.")
 git diff --stat carrot-pal23-hda2-dev $SNAP    # 아무것도 나오지 않아야 함
-git push --no-verify origin $SNAP:refs/heads/carrot-pal23-hda2
+git push --no-verify origin ${SNAP}:refs/heads/carrot-pal23-hda2
 git branch -f carrot-pal23-hda2 $SNAP
 ```
 
