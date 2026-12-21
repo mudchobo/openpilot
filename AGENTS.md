@@ -5,50 +5,97 @@ Palisade / Kia Telluride 2023-24 HDA II (CAN/CAN FD blended) support, which sunn
 carry. `opendbc_repo` points at [mudchobo/opendbc](https://github.com/mudchobo/opendbc), a fork of
 sunnypilot/opendbc kept in the same shape.
 
-| | repo | branch | upstream |
-|---|---|---|---|
-| openpilot | `mudchobo/openpilot` | `pal23-hda2` | `sunnypilot/sunnypilot` master |
-| opendbc | `mudchobo/opendbc` | `pal23-hda2` | `sunnypilot/opendbc` master |
-| carrot-based port | `mudchobo/openpilot` | `carrot-pal23-hda2` | `ajouatom/openpilot` carrot-wip |
+| | repo | install branch | dev branch | upstream |
+|---|---|---|---|---|
+| openpilot | `mudchobo/openpilot` | `pal23-hda2` | `pal23-hda2-dev` | `sunnypilot/sunnypilot` master |
+| opendbc | `mudchobo/opendbc` | `pal23-hda2` | `pal23-hda2-dev` | `sunnypilot/opendbc` master |
+| carrot-based port | `mudchobo/openpilot` | `carrot-pal23-hda2` | `carrot-pal23-hda2-dev` | `ajouatom/openpilot` carrot-wip |
 
 The same repo also carries a port of this support onto carrotpilot as `carrot-pal23-hda2` (see
 [below](#the-carrot-based-branch-carrot-pal23-hda2)), so a device switches between the two with
 Settings > Software > Target Branch.
 
-## Branch shape: upstream history, plus exactly one commit
+## Branch shape: a one-commit dev branch, and a forward-only install branch
 
-**Both branches are always `upstream/master` plus a single squashed fork commit.**
+Since 2026-12-21 every fork has two branches:
+
+| branch | shape | pushed with |
+|---|---|---|
+| `*-dev` | `upstream/master` plus **exactly one** squashed fork commit | rebase, then `--force-with-lease` |
+| install (`pal23-hda2`, `carrot-pal23-hda2`) | one snapshot commit per sync, tree equal to `-dev` | plain fast-forward push only |
 
 ```
-451256b2 Palisade HDA II fork          <- ours, the only commit we own
-6135084c modeld_v2: ... (#1993)        <- upstream/master, untouched
+pal23-hda2-dev                            pal23-hda2
+xxxxxxxx Palisade HDA II fork             yyyyyyyy Sync to sunnypilot 6135084c   <- tree = -dev
+6135084c modeld_v2: ... (#1993)           59fae5ad Palisade HDA II fork          (last force-pushed tip)
 047ae41c modeld_v2: ... (#1990)
 ...
 ```
 
-Why: `git diff upstream/master` is then the entire fork, upstream commits keep their original
-hashes and GitHub signatures, and there are no merge commits of ours cluttering the log.
+Why two: on `-dev`, `git diff upstream/master` is the entire fork, upstream commits keep their
+original hashes and GitHub signatures, and there are no merge commits of ours. But devices must
+never see a force-push: carrot's Carrot Web git pull and auto update are `merge --ff-only`, and a
+force-pushed opendbc commit that an installed openpilot pins can vanish from the remote.
+
+Rules for the install branch:
+
+- A snapshot's **only parent is the previous install tip**. Never add `-dev` or upstream as a second
+  parent: installers clone with `--depth=1`, and a parent whose history the device lacks makes it
+  download that whole history (reproduced with shallow clones on 2026-12-21). One parent means the
+  device fetches just the changed files.
+- openpilot's install snapshot pins `opendbc_repo` to the **opendbc install snapshot**, not to the
+  opendbc dev commit, so the pinned commit stays reachable after `-dev` is force-pushed. The trees
+  are otherwise identical to `pal23-hda2-dev`.
+- Never edit, rebase or force-push an install branch. Its log shows only snapshots; read history
+  and the fork manifest on `-dev`.
 
 ### Syncing
 
-Do **not** `git merge upstream/master`. That leaves our merge commits in the history and grows
-the log every sync. Instead, rebuild the single commit on top of the new upstream:
+Do **not** `git merge upstream/master`. Rebuild the single commit on `-dev`, then append a snapshot
+to the install branch.
 
 ```bash
-# 1. opendbc first, since openpilot's submodule pointer depends on its hash
+# 1. opendbc dev
 cd ../opendbc
-git fetch upstream master
+git fetch upstream master && git fetch origin
+git checkout pal23-hda2-dev
 git rebase upstream/master        # one commit, so conflicts are resolved once
 # resolve, then run the checks below
+git push --force-with-lease origin pal23-hda2-dev
 
-# 2. openpilot
+# 2. opendbc install snapshot (skip if `git diff --quiet origin/pal23-hda2 pal23-hda2-dev` is clean)
+OSNAP=$(git commit-tree 'pal23-hda2-dev^{tree}' -p origin/pal23-hda2 \
+  -m "Sync to sunnypilot/opendbc $(git rev-parse --short upstream/master)" \
+  -m "Snapshot of pal23-hda2-dev $(git rev-parse --short pal23-hda2-dev).")
+git push origin ${OSNAP}:refs/heads/pal23-hda2 && git branch -f pal23-hda2 $OSNAP
+git fetch origin
+
+# 3. openpilot dev: its submodule pointer is the opendbc *dev* commit
 cd ../openpilot
-git fetch upstream master
+git fetch upstream master && git fetch origin
+git checkout pal23-hda2-dev
 git rebase upstream/master
-git -C opendbc_repo fetch ../opendbc pal23-hda2 && git -C opendbc_repo checkout <new opendbc sha>
-git add opendbc_repo && git rebase --continue     # if the rebase stopped on the submodule
+git -C opendbc_repo fetch origin pal23-hda2-dev && git -C opendbc_repo checkout FETCH_HEAD
+git add opendbc_repo && git rebase --continue     # or `git commit --amend` if the rebase finished
 git submodule update --init                       # upstream often moves tinygrad/panda
+# run the checks below
+git push --no-verify --force-with-lease origin pal23-hda2-dev
+
+# 4. openpilot install snapshot: same tree, opendbc_repo pinned to the opendbc install tip
+OSNAP=$(git -C ../opendbc rev-parse origin/pal23-hda2)
+IDX=$(mktemp)
+GIT_INDEX_FILE=$IDX git read-tree pal23-hda2-dev
+GIT_INDEX_FILE=$IDX git update-index --cacheinfo 160000,$OSNAP,opendbc_repo
+TREE=$(GIT_INDEX_FILE=$IDX git write-tree); rm -f $IDX
+git diff --name-only pal23-hda2-dev $TREE          # empty, or only opendbc_repo
+SNAP=$(git commit-tree $TREE -p origin/pal23-hda2 \
+  -m "Sync to sunnypilot $(git rev-parse --short upstream/master)" \
+  -m "Snapshot of pal23-hda2-dev $(git rev-parse --short pal23-hda2-dev).")
+git push --no-verify origin ${SNAP}:refs/heads/pal23-hda2 && git branch -f pal23-hda2 $SNAP
 ```
+
+If a snapshot push is rejected as non-fast-forward, the install branch moved elsewhere: fetch and
+rebuild the snapshot, never force it.
 
 If a rebase gets messy, the tree-preserving alternative is exact and cannot lose changes:
 
@@ -59,12 +106,15 @@ git reset --hard $NEW
 git diff-tree -r --name-only $NEW <old tip>
 ```
 
-This means **every sync force-pushes** (`git push --force-with-lease`). A device that already
-pulled the branch needs `git fetch && git reset --hard origin/pal23-hda2 && git submodule update
---init --recursive`, or a fresh install.
+Install branches were force-pushed on every sync until 2026-12-21. A device still on one of those
+older commits (anything but `59fae5adda` or a later snapshot) needs one realignment, with
+`--depth=1` so a shallow device does not download the whole history:
+`git fetch --depth=1 origin pal23-hda2 && git reset --hard FETCH_HEAD && git submodule update
+--init --recursive`. Settings > Software > Target Branch also works, since `updated` checks out
+`FETCH_HEAD` with `--force`. After that, ordinary updates fast-forward.
 
-Keep the squashed commit message as the fork's manifest: one section per feature, updated when a
-feature is added or removed. It is the only record of why anything here differs from upstream.
+Keep the squashed `-dev` commit message as the fork's manifest: one section per feature, updated
+when a feature is added or removed. Snapshot messages stay short. It is the only record of why anything here differs from upstream.
 
 ## The carrot-based branch: `carrot-pal23-hda2`
 
@@ -72,17 +122,23 @@ A port of the Palisade HDA II support onto [carrotpilot](https://github.com/ajou
 `carrot-wip`. It lived in `mudchobo/carrotpilot` (`main`) until 2026-12-18 and moved here so devices
 can switch forks from the branch picker instead of reinstalling.
 
-- **Same shape, different upstream:** `carrot/carrot-wip` plus one squashed fork commit. The
-  `upstream` remote here is sunnypilot, so add carrot as its own remote and sync by rebase:
+- **Same shape, different upstream:** `carrot-pal23-hda2-dev` is `carrot/carrot-wip` plus one
+  squashed fork commit, and `carrot-pal23-hda2` is its forward-only install branch. The `upstream`
+  remote here is sunnypilot, so add carrot as its own remote and sync `-dev` by rebase:
   ```bash
   git remote add carrot https://github.com/ajouatom/openpilot.git
   git config remote.carrot.tagopt --no-tags    # carrot tags would otherwise pile up here
-  git fetch carrot carrot-wip
-  git checkout carrot-pal23-hda2 && git rebase carrot/carrot-wip
-  git push --no-verify --force-with-lease origin carrot-pal23-hda2
+  git fetch carrot carrot-wip && git fetch origin
+  git checkout carrot-pal23-hda2-dev && git rebase carrot/carrot-wip
+  git push --no-verify --force-with-lease origin carrot-pal23-hda2-dev
+  SNAP=$(git commit-tree 'carrot-pal23-hda2-dev^{tree}' -p origin/carrot-pal23-hda2 \
+    -m "Sync to carrot-wip $(git rev-parse --short carrot/carrot-wip)" \
+    -m "Snapshot of carrot-pal23-hda2-dev $(git rev-parse --short carrot-pal23-hda2-dev).")
+  git push --no-verify origin ${SNAP}:refs/heads/carrot-pal23-hda2
   ```
-  The branch's own `README.md` fork section is its manual (sync, device updates, pre-push checks);
-  its root `AGENTS.md` is carrot upstream's and is not ours to edit.
+  No submodule, so no pointer rewriting. The branch's own `README.md` fork section is its manual
+  (sync, device updates, pre-push checks); its root `AGENTS.md` is carrot upstream's and is not
+  ours to edit.
 - **No submodules, no opendbc fork.** carrot keeps `opendbc_repo`, `panda` etc. as plain
   directories, and the panda safety is old-style `safety/safety/safety_hyundai.h`, so changes are
   ported by hand, not cherry-picked from `mudchobo/opendbc`. Keep blended code in its own files;
