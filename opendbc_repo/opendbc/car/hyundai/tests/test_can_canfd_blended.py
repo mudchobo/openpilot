@@ -88,7 +88,7 @@ def test_configuration(params, long):
   expected_param = HyundaiSafetyFlags.CAN_CANFD_BLENDED | HyundaiSafetyFlags.LONG
   assert CP.safetyConfigs[1].safetyParam & ~HyundaiSafetyFlags.EV_GAS & ~HyundaiSafetyFlags.HYBRID_GAS == expected_param
   assert CP.extFlags & HyundaiExtFlags.RADAR_210_21F_BLENDED
-  assert not CP.extFlags & HyundaiExtFlags.NAVI_CLUSTER
+  assert CP.extFlags & HyundaiExtFlags.NAVI_CLUSTER
   assert not CP.radarUnavailable
   assert CP.enableBsm
 

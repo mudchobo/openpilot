@@ -11,6 +11,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
+from opendbc.car.hyundai.navi_blended import BlendedNaviBumps, BlendedNaviCamera, register_blended_navi
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
 from opendbc.car.hyundai.section_average import SectionAverage
@@ -540,6 +541,8 @@ class CarState(CarStateBase):
     self.vehicleNaviSchoolZoneControl = self.op_params.get_bool("VehicleNaviSchoolZoneControl")
     self.vehicleSpeedCameraParamsCounter = 0
     self.vehicleNaviEvents = []
+    self.blended_navi_camera = BlendedNaviCamera() if CP.flags & HyundaiFlags.CAN_CANFD_BLENDED else None
+    self.blended_navi_bumps = BlendedNaviBumps()
     self.ev4DeferredBumps = []
     self._read_vehicle_navi_curve_params()
     # joongyu01/speedcam: stock-navigation camera-kind policy (mobile zones, +-button skip, section average)
@@ -1121,6 +1124,9 @@ class CarState(CarStateBase):
       speed_limit_cam = speedLimitCam == 1
       if self.CP.extFlags & HyundaiExtFlags.NAVI_LIMIT_DISPLAY:
         self.navi_road_limit = _cluster_road_limit(cp, cp_cam, speedLimit)
+      if self.blended_navi_camera is not None:
+        self._update_blended_navi_camera(cp, ret, speed_limit_cam)
+        self._update_blended_navi_bumps(cp, ret)
     else:
       ret.speedLimit = 0
       ret.speedLimitDistance = 0
@@ -3464,6 +3470,29 @@ class CarState(CarStateBase):
 
     return camera is not None
 
+  def _update_blended_navi_camera(self, cp, ret, speed_limit_cam):
+    navi = self.blended_navi_camera
+    navi.update_previews(cp, self.totalDistance)
+    speed = int(ret.speedLimit) if speed_limit_cam else 0
+    target = navi.update_warning(speed, self.totalDistance)
+    # Mode 3 wants cameras confirmed on a calculated route, which this car's messages do not tell.
+    exact = self.vehicleNaviCanControl in (1, 2)
+    # Anchor the fallback distance where the warning started; it also keeps the limit until the warning ends.
+    if speed != self.vehicleNaviCameraStatusSpeed or not exact:
+      self.vehicleNaviCameraStatusTarget = (self.totalDistance + speed * self.vehicleSpeedCameraDistanceTime
+                                            if exact and speed > 0 else None)
+      self.vehicleNaviCameraStatusSpeed = speed if exact else 0
+    self.vehicleNaviCameraTarget = target if exact else None
+    ret.vehicleNaviAvailable = exact and navi.received
+    ret.vehicleNaviActive = self.vehicleNaviCameraTarget is not None
+    ret.vehicleNaviSpeed = float(speed) if ret.vehicleNaviActive else 0.0
+
+  def _update_blended_navi_bumps(self, cp, ret):
+    self.blended_navi_bumps.update(cp, self.totalDistance)
+    # Modes 2 and 3 want bumps confirmed on a calculated route, which this car's messages do not tell.
+    ret.speedBumpDistance = (self.blended_navi_bumps.distance(self.totalDistance, self.speedcamBumpEndDistance)
+                             if self.vehicleNaviCanControl == 1 else 0.0)
+
   def update_speed_limit(self, ret, speed_limit_cam, distance_time_changed=None):
     if distance_time_changed is None:
       distance_time_changed = self._update_vehicle_speed_camera_params()
@@ -3958,7 +3987,7 @@ class CarState(CarStateBase):
       # camera side of the CAN FD ADAS bus is CAM. The blended DBC has no EMS21.
       CAN = CanBus(CP)
       return {
-        Bus.pt: register_vehicle_gps(CANParser(DBC[CP.carFingerprint][Bus.pt], [], CAN.ECAN)),
+        Bus.pt: register_blended_navi(register_vehicle_gps(CANParser(DBC[CP.carFingerprint][Bus.pt], [], CAN.ECAN))),
         Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CAN.CAM),
       }
 

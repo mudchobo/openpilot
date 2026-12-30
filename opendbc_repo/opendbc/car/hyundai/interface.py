@@ -278,8 +278,8 @@ class CarInterface(CarInterfaceBase):
         print("$$$$ NaviCluster = False")
 
     else:
-      # The blended Navi_HU only carries SpeedLim_Nav_Clu (no camera flag), so it is not used as NAVI_CLUSTER.
-      if not blended and 1348 in fingerprint[0]:
+      # Blended cars carry the same Navi_HU, camera flag included, on E-CAN.
+      if 1348 in fingerprint[CAN.ECAN if blended else 0]:
         ret.extFlags |= HyundaiExtFlags.NAVI_CLUSTER.value
         print("$$$$ NaviCluster = True")
       # The same 0x485 address also exists with a different 8-byte layout.
