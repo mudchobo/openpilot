@@ -59,6 +59,8 @@ static bool hyundai_legacy = false;
 // bus 0 = A-CAN (CAN FD ADAS bus, car side of the camera harness), bus 1 = E-CAN (classic powertrain), bus 2 = camera
 static bool hyundai_can_canfd_blended = false;
 static bool hyundai_cruise_buttons_alt = false;
+static bool hyundai_clu11_cruise_buttons = false;
+
 static bool hyundai_pedal_interceptor = false;
 static bool hyundai_pedal_interceptor_healthy = false;
 static uint32_t hyundai_pedal_interceptor_last_rx = 0U;
@@ -236,13 +238,13 @@ static void hyundai_rx_hook(const CANPacket_t *to_push) {
     }
 
     // ACC steering wheel buttons
-    if (addr == 1007) hyundai_cruise_buttons_alt = true; // CASPER_EV: 1007
-    if (addr == 1007) {      
+    // CN7 has an unrelated 0x3EF. Keep Casper EV's alternate source independent of CLU11.
+    if ((addr == 0x3EF) && (GET_LEN(to_push) == 8) && !hyundai_clu11_cruise_buttons) {
+      hyundai_cruise_buttons_alt = true;
       int cruise_button = (GET_BYTE(to_push, 7) >> 4) & 0x07U;
       bool main_button = GET_BIT(to_push, 58U);
       hyundai_common_cruise_buttons_check(cruise_button, main_button);
-    }
-    else if (addr == 0x4F1 && !hyundai_cruise_buttons_alt) {
+    } else if ((addr == 0x4F1) && (GET_LEN(to_push) == 4) && !hyundai_cruise_buttons_alt) {
       int cruise_button = GET_BYTE(to_push, 0) & 0x7U;
       bool main_button = GET_BIT(to_push, 3U);
       hyundai_common_cruise_buttons_check(cruise_button, main_button);
@@ -576,6 +578,13 @@ static int hyundai_fwd_hook(CANPacket_t* to_send) {
   return bus_fwd;
 }
 
+static void hyundai_init_cruise_buttons(uint16_t param) {
+  const int HYUNDAI_PARAM_CLU11_CRUISE_BUTTONS = 1024;
+  hyundai_clu11_cruise_buttons = GET_FLAG(param, HYUNDAI_PARAM_CLU11_CRUISE_BUTTONS);
+  hyundai_cruise_buttons_alt = false;
+  cruise_main_prev = 0;
+}
+
 #define HYUNDAI_CAN_CANFD_BLENDED_RX_CHECKS                                                                          \
   {.msg = {{0x260, 1, 8, .max_counter = 3U, .frequency = 100U},                                                        \
            {0x371, 1, 8, .ignore_checksum = true, .ignore_counter = true, .frequency = 100U}, { 0 }}},                 \
@@ -732,9 +741,11 @@ static safety_config hyundai_init(uint16_t param) {
     {0x485, 0, 8}, // LFAHDA_MFC Bus 0
   };
 
-  const int HYUNDAI_PARAM_CAN_CANFD_BLENDED = 1024;
+  // shared with the retired hyundaiCanfd-only SPAS bit, which this safety mode never reads
+  const int HYUNDAI_PARAM_CAN_CANFD_BLENDED = 4096;
 
   hyundai_common_init(param);
+  hyundai_init_cruise_buttons(param);
   hyundai_legacy = false;
   hyundai_can_canfd_blended = GET_FLAG(param, HYUNDAI_PARAM_CAN_CANFD_BLENDED);
   hyundai_pedal_interceptor = false;
@@ -804,6 +815,7 @@ static safety_config hyundai_legacy_init(uint16_t param) {
   };
 
   hyundai_common_init(param);
+  hyundai_init_cruise_buttons(param);
   hyundai_legacy = true;
   hyundai_can_canfd_blended = false;
   hyundai_pedal_interceptor = false;

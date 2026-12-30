@@ -228,3 +228,13 @@ def test_classic_mode_unaffected(safety):
   assert not lib.safety_tx_hook(libsafety_py.make_CANPacket(0x50, 0, bytes(16)))
   assert lib.safety_fwd_hook(1, 0x123) == -1
   assert lib.safety_fwd_hook(0, 0x50) == 2
+
+
+def test_clu11_cruise_button_cars_stay_classic(safety):
+  # upstream gave the former blended bit (1024) to CLU11_CRUISE_BUTTONS: the CN7 must not get the blended layout
+  assert not BLENDED & int(HyundaiSafetyFlags.CLU11_CRUISE_BUTTONS)
+  lib = safety(BLENDED)
+  lib = safety(int(HyundaiSafetyFlags.CLU11_CRUISE_BUTTONS))
+  lib.set_controls_allowed(True)
+  assert lib.safety_tx_hook(libsafety_py.make_CANPacket(0x340, 0, bytes(8)))
+  assert not lib.safety_tx_hook(libsafety_py.make_CANPacket(0x50, 0, bytes(16)))

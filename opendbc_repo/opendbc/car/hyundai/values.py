@@ -94,9 +94,13 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEERING_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
-  CAN_CANFD_BLENDED = 1024  # CAN FD ADAS bus + classic CAN powertrain (2023-24 Palisade/Telluride HDA II)
+  CLU11_CRUISE_BUTTONS = 1024
   CANFD_CLUSTER_DIRECT_TX = 2048
   CANFD_SPAS_BLINKERS = 4096  # Retired; reserved, never enable
+  # All 16 bits are taken, so this one is shared by safety model: 4096 is the blended layout (CAN FD ADAS bus +
+  # classic CAN powertrain, 2023-24 Palisade/Telluride HDA II) under `hyundai`, and only the retired
+  # CANFD_SPAS_BLINKERS under `hyundaiCanfd`. 1024 was used until upstream took it for CLU11_CRUISE_BUTTONS.
+  CAN_CANFD_BLENDED = 4096
   PEDAL_INTERCEPTOR = 8192
   PEDAL_INTERCEPTOR_RAY = 16384
   CANFD_BLINKER_KICK = 32768  # Observed SPAS + stalk contract on the camera-SCC harness
@@ -167,6 +171,7 @@ class HyundaiFlags(IntFlag):
   CC_ONLY_CAR = 2 ** 31
 
 class HyundaiExtFlags(IntFlag):
+  NAVI_LIMIT_DISPLAY = 2 ** 1  # Classic CAN, 4-byte LFAHDA_MFC + camera SCC11 + Navi_HU
   NAVI_CLUSTER = 2 ** 2
   HAS_LFAHDA = 2 ** 4
   CANFD_GEARS_NONE = 2 ** 6

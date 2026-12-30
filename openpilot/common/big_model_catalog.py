@@ -136,7 +136,8 @@ def parallax_requested():
 
 
 def signed_parallax(*, noo=False):
-  release = read_json(DIRECTORY / ('noo-release.json' if noo else 'parallax-release.json'))
+  name = 'noo-release.json' if noo else 'parallax-release.json'
+  release = read_json(DIRECTORY / name)
   spec = read_json(DIRECTORY / 'parallax.json')
   model = release.get('model')
   # Match a committed pin here. The Jetson authenticates the entire manifest.
@@ -170,7 +171,8 @@ def freeze_boot():
 def parallax_profile():
   boot = read_json(storage() / 'boot-selection.json')
   if boot.get('boot') == boot_id() and boot.get('parallax'):
-    if ((boot.get('selected') == 'springbock-noo-v8' and boot['parallax'] == signed_parallax(noo=True)) or
+    if ((boot.get('selected') == 'springbock-noo-v8' and
+         boot['parallax'] == signed_parallax(noo=True)) or
         (boot.get('selected') == 'springbock' and boot['parallax'] in (signed_parallax(), read_json(DIRECTORY / 'parallax-local.json')))):
       return boot['parallax']
   return None
