@@ -11,7 +11,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.carlog import carlog
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.casper_scc import CasperSccMonitor
-from opendbc.car.hyundai.navi_blended import BlendedNaviBumps, BlendedNaviCamera, register_blended_navi
+from opendbc.car.hyundai.navi_blended import BlendedNaviBumps, BlendedNaviCamera, BlendedNaviTurns, register_blended_navi
 from opendbc.car.hyundai.navi_speedcam import SpeedcamPolicy
 from opendbc.car.hyundai.navi_turn import NaviTurn
 from opendbc.car.hyundai.section_average import SectionAverage
@@ -543,6 +543,7 @@ class CarState(CarStateBase):
     self.vehicleNaviEvents = []
     self.blended_navi_camera = BlendedNaviCamera() if CP.flags & HyundaiFlags.CAN_CANFD_BLENDED else None
     self.blended_navi_bumps = BlendedNaviBumps()
+    self.blended_navi_turns = BlendedNaviTurns()
     self.ev4DeferredBumps = []
     self._read_vehicle_navi_curve_params()
     # joongyu01/speedcam: stock-navigation camera-kind policy (mobile zones, +-button skip, section average)
@@ -1127,6 +1128,7 @@ class CarState(CarStateBase):
       if self.blended_navi_camera is not None:
         self._update_blended_navi_camera(cp, ret, speed_limit_cam)
         self._update_blended_navi_bumps(cp, ret)
+        self._update_blended_navi_turn(cp, ret)
     else:
       ret.speedLimit = 0
       ret.speedLimitDistance = 0
@@ -3492,6 +3494,11 @@ class CarState(CarStateBase):
     # Modes 2 and 3 want bumps confirmed on a calculated route, which this car's messages do not tell.
     ret.speedBumpDistance = (self.blended_navi_bumps.distance(self.totalDistance, self.speedcamBumpEndDistance)
                              if self.vehicleNaviCanControl == 1 else 0.0)
+
+  def _update_blended_navi_turn(self, cp, ret):
+    turn = self.blended_navi_turns.update(cp, self.totalDistance)
+    ret.vehicleNaviTurnSource = 2  # road-ahead geometry; carrotMan uses it only with VehicleNaviRouteDrive
+    ret.vehicleNaviTurnInfo, ret.vehicleNaviTurnDistance = turn if turn is not None else (-1, 0.0)
 
   def update_speed_limit(self, ret, speed_limit_cam, distance_time_changed=None):
     if distance_time_changed is None:
