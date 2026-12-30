@@ -172,7 +172,7 @@ can switch forks from the branch picker instead of reinstalling.
   let it leak into this repo.
 - **Submodules do not follow a merge or rebase.** Run `git submodule update --init` afterwards;
   `openpilot/sunnypilot/models/tests` fails loudly when `tinygrad_repo` is stale.
-- **`jetlink_repo` is pinned to a jetlink release** (zoompilot/jetlink v0.11.1, API 4), and the host
+- **`jetlink_repo` is pinned to a jetlink release** (zoompilot/jetlink v0.12.0, API 4), and the host
   app must run the same minor version. Move it on purpose and test with a host, never as a side
   effect of a sync. Jetlink lived on its own `pal23-hda2-jetlink` branch until 2026-12-18, when it
   was folded into the fork commit and that branch was deleted.

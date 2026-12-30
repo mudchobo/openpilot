@@ -134,23 +134,6 @@ def _adapter_class():
       from openpilot.selfdrive.modeld.helpers import chestnut_present
       return chestnut_present()
 
-    def small_reset(self, small):
-      # stock modeld, and modeld_v2's native bundles (NativeTinygradAdapter), swap each
-      # recurrent state with its next_ output every frame (openpilot #39534), so the state
-      # the next frame reads is either buffer of the pair: zero both. jetlink's own reset
-      # (warp.reset_for_stock) zeroes only the input half, which after an odd number of
-      # frames is the one the model writes, leaving a stale history for the hand-back
-      keeper = getattr(small, 'adapter', None)
-      if keeper is None or not getattr(keeper, 'is_native', False):
-        keeper = small
-      names = ('input_queues', 'state_pairs', 'packed_input', 'outputs')
-      if not all(hasattr(keeper, name) for name in names):
-        return super().small_reset(small)   # another layout: jetlink's own reset
-      from jetlink.openpilot.warp import reset_queues
-      queues = [q for name, next_name in keeper.state_pairs.items()
-                for q in (keeper.input_queues[name], keeper.outputs[next_name])]
-      return reset_queues(queues, (keeper.packed_input,), getattr(small, 'prev_desire', None))
-
     def model_constants(self):
       # modeld_v2 reads its constants off the model, a superset of stock modeld's
       from openpilot.sunnypilot.modeld_v2.constants import ModelConstants

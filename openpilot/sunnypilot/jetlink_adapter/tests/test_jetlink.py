@@ -28,6 +28,7 @@ from jetlink.openpilot.hooks import Hooks
 from jetlink.openpilot.joining import JoiningModelState
 from jetlink.openpilot.interface import OwnerConfig, load_adapter
 from jetlink.openpilot.testing import check_adapter, check_fallback, check_seam
+from jetlink.openpilot.warp import prepare_reset
 
 from openpilot.cereal import custom, log
 from openpilot.common.params import Params
@@ -135,10 +136,11 @@ def _main(src: str) -> ast.FunctionDef:
 
 
 def _model_attributes(src: str) -> tuple[set[str], set[str]]:
-  """What main() reads and writes on `model`, the model the loop runs."""
+  """What main() reads and writes on `model`, the model the loop runs, by any
+  of the names it goes through both models under."""
   loads, stores = set(), set()
   for n in ast.walk(_main(src)):
-    if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == 'model':
+    if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in ('model', 'turn_model', 'm'):
       (stores if isinstance(n.ctx, ast.Store) else loads).add(n.attr)
   return loads, stores
 
@@ -176,6 +178,29 @@ class TestSeam(OpenpilotTestCase):
           joining.close()
 
 
+  def test_the_end_of_a_turn_clears_the_small_models_desire(self):
+    # modeld_v2 calls clear_turn_desire() on the model it runs when a turn ends: without it
+    # on the joining model that is an AttributeError once a drive is on the large one
+    cleared = []
+    small = SimpleNamespace(clear_turn_desire=lambda: cleared.append(True))
+    stop = threading.Event()
+
+    def connect(should_stop=None):
+      stop.wait(5)
+      raise ConnectionError("no link in this test")
+
+    joining = JoiningModelState(small, connect, build=None, progress=mock.MagicMock(), log=mock.MagicMock())
+    try:
+      joining.clear_turn_desire()
+      joining._active = SimpleNamespace()   # the large model drives, and has none
+      joining.clear_turn_desire()
+      self.assertEqual(len(cleared), 2)
+    finally:
+      joining._active = small
+      stop.set()
+      joining.close()
+
+
 def _answers(model, name: str) -> bool:
   try:
     getattr(model, name)
@@ -209,7 +234,8 @@ class TestActionFunction(unittest.TestCase):
 
 class TestSmallReset(unittest.TestCase):
   """Both halves of each swapped recurrent state pair are zeroed: the one the
-  next frame reads is either, depending on how many frames ran."""
+  next frame reads is either, depending on how many frames ran. jetlink does it
+  since v0.12.0, over the names this fork's two modelds keep their state under."""
 
   @classmethod
   def setUpClass(cls):
@@ -235,7 +261,8 @@ class TestSmallReset(unittest.TestCase):
                            packed_input=np.ones(8, dtype=np.uint8))
 
   def _check(self, small, keeper):
-    reset = jetlink_adapter.adapter().small_reset(small)
+    # as jetlink.openpilot.joining.join() asks for it
+    reset = jetlink_adapter.adapter().small_reset(small) or prepare_reset(small)
     self.assertIsNotNone(reset)
     from tinygrad import Tensor
     for q in (keeper.input_queues['h'], keeper.outputs['next_h']):
@@ -259,10 +286,6 @@ class TestSmallReset(unittest.TestCase):
     keeper = self._keeper()
     keeper.prev_desire = np.ones(8, dtype=np.float32)
     self._check(keeper, keeper)
-
-  def test_another_layout_is_jetlinks(self):
-    small = SimpleNamespace(adapter=SimpleNamespace(is_native=False), prev_desire=None)
-    self.assertIsNone(jetlink_adapter.adapter().small_reset(small))
 
 
 class TestSwapEvents(OpenpilotTestCase):

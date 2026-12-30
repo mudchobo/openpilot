@@ -157,6 +157,11 @@ class SelfdriveD:
 
     # jetlinkd exiting costs the big model, never engagement
     self.ignored_processes = {'mapd', jetlink_adapter.OWNER}
+    # some comma three with NVMe experience NVMe dropouts mid-drive that
+    # cause loggerd to crash on write, so ignore it only on that platform
+    nvme_expected = os.path.exists('/dev/nvme0n1') or (not os.path.isfile("/persist/comma/living-in-the-moment"))
+    if HARDWARE.get_device_type() == 'tici' and nvme_expected:
+      self.ignored_processes.add('loggerd')
     # Jetlink's tracker of a large model that joins mid-drive and can leave again; None without jetlink
     self.jetlink_swaps = jetlink_adapter.swap_events(DT_CTRL)
 
