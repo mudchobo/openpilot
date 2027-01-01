@@ -306,6 +306,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     sccVision @1;
     sccMap @2;
     speedLimitAssist @3;
+    naviCamera @4;
   }
 
   struct E2eAlerts {
@@ -455,6 +456,8 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+  naviCameraLimit @1 :Float32;     # m/s, 0 when the stock navigation warns of no speed camera
+  naviCameraDistance @2 :Float32;  # m to that camera, 0 once reached or when unknown
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

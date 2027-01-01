@@ -6,12 +6,15 @@ See the LICENSE.md file in the root directory for more details.
 """
 import raylib_nb as rl
 
+from openpilot.cereal import custom
 from openpilot.selfdrive.ui.onroad.hud_renderer import COLORS
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.sunnypilot.lib.utils import AlertFadeAnimator
 from openpilot.system.ui.widgets import Widget
+
+LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
 
 class SmartCruiseControlRenderer(Widget):
@@ -21,9 +24,11 @@ class SmartCruiseControlRenderer(Widget):
     self.vision_active = False
     self.map_enabled = False
     self.map_active = False
+    self.navi_camera_active = False
     self.long_override = False
 
     self._vision_fade = AlertFadeAnimator(gui_app.target_fps)
+    self._navi_camera_fade = AlertFadeAnimator(gui_app.target_fps)
     self._map_fade = AlertFadeAnimator(gui_app.target_fps)
 
     self.font = gui_app.font(FontWeight.BOLD)
@@ -39,12 +44,14 @@ class SmartCruiseControlRenderer(Widget):
       self.vision_active = vision.active
       self.map_enabled = map_.enabled
       self.map_active = map_.active
+      self.navi_camera_active = lp_sp.longitudinalPlanSource == LongitudinalPlanSource.naviCamera
 
     if sm.updated["carControl"]:
       self.long_override = sm["carControl"].cruiseControl.override
 
     self._vision_fade.update(self.vision_active)
     self._map_fade.update(self.map_active)
+    self._navi_camera_fade.update(self.navi_camera_active)
 
   def _draw_icon(self, rect_center_x, rect_height, x_offset, y_offset, name, alpha=1.0):
     text = name
@@ -83,7 +90,7 @@ class SmartCruiseControlRenderer(Widget):
     y1_offset = -40
     y2_offset = -100
 
-    orders = [y1_offset, y2_offset]
+    orders = [y1_offset, y2_offset, -160]
     y_scc_v = 0
     y_scc_m = 0
     idx = 0
@@ -95,6 +102,9 @@ class SmartCruiseControlRenderer(Widget):
     if self.map_enabled:
       y_scc_m = orders[idx]
       idx += 1
+
+    if self.navi_camera_active:
+      self._draw_icon(rect.x + rect.width / 2, rect.height, x_offset, orders[idx], "CAM", self._navi_camera_fade.alpha)
 
     if self.vision_enabled:
       alpha = self._vision_fade.alpha if self.vision_active else 1.0

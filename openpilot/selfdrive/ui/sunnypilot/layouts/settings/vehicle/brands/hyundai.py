@@ -22,7 +22,8 @@ class HyundaiSettings(BrandSettings):
                                                             param="HyundaiLongitudinalTuning", inline=False)
     self.can_canfd_blended = False
     self.radar_tracks_toggle = toggle_item_sp(tr("Radar Tracks (Beta)"), "", param="HyundaiRadarTracks")
-    self.items = [self.longitudinal_tuning_item, self.radar_tracks_toggle]
+    self.navi_camera_toggle = toggle_item_sp(tr("Slow Down for Navigation Speed Cameras"), "", param="HyundaiNaviCameraSlowdown")
+    self.items = [self.longitudinal_tuning_item, self.radar_tracks_toggle, self.navi_camera_toggle]
 
   @staticmethod
   def _on_tuning_selected(index):
@@ -41,6 +42,7 @@ class HyundaiSettings(BrandSettings):
       self.can_canfd_blended = bool(ui_state.CP.flags & HyundaiFlags.CAN_CANFD_BLENDED)
 
     self._update_radar_tracks()
+    self._update_navi_camera()
 
     tuning_param = int(ui_state.params.get("HyundaiLongitudinalTuning") or "0")
     long_enabled = ui_state.has_longitudinal_control
@@ -75,3 +77,13 @@ class HyundaiSettings(BrandSettings):
     self.radar_tracks_toggle.set_description(desc)
     self.radar_tracks_toggle.show_description(True)
     self.radar_tracks_toggle.set_visible(self.can_canfd_blended)
+
+  def _update_navi_camera(self):
+    desc = tr("Slow down to the limit of the speed camera the car's own navigation is warning about, then return to the set speed. " +
+              "Press the gas pedal to override.")
+    if not ui_state.has_longitudinal_control:
+      desc = f"<b>{tr('This feature is unavailable because sunnypilot Longitudinal Control (Alpha) is not enabled.')}</b><br><br>{desc}"
+    self.navi_camera_toggle.action_item.set_enabled(ui_state.has_longitudinal_control)
+    self.navi_camera_toggle.set_description(desc)
+    self.navi_camera_toggle.show_description(True)
+    self.navi_camera_toggle.set_visible(self.can_canfd_blended)

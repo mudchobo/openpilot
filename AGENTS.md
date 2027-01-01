@@ -248,3 +248,13 @@ If there is no sibling `../opendbc` clone, do the opendbc half inside `opendbc_r
 
   The toggle also switches the jerk-limited longitudinal path on, so judge it on longitudinal feel
   as much as on lead detection.
+- **Slowdown for the stock navigation's speed cameras, off by default (`HyundaiNaviCameraSlowdown`,
+  added 2027-01-02, not driven yet).**
+  - **Data:** opendbc's `navi_camera.py` publishes `carStateSP.naviCameraLimit/Distance` from E-CAN
+    0x544 (warning bit and limit) and 0x40C (previews with distance), whether or not the toggle is on.
+  - **Only the warning bit may slow the car.** Previews also arrive for cameras on roads the car does
+    not take; they only supply the distance.
+  - **Separate from Speed Limit Assist on purpose.** Assist asks for a button press below 80 km/h,
+    does not know a camera from a plain limit, and keeps the last limit after the camera.
+  - **Control:** `navi_camera_control.py` plans 0.6 m/s², and the cruise law may brake to -1.0 instead
+    of -0.5 while the camera is the limiting source. openpilot longitudinal only.

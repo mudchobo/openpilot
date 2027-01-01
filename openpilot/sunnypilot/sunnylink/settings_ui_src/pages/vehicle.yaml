@@ -33,6 +33,12 @@ sections:
     description: Palisade / Telluride 2023-24 HDA II only. Uses the front radar's object tracks for lead detection alongside the camera, and turns on the radar-dependent longitudinal jerk limits.
     enablement:
     - $ref: '#/macros/offroad'
+  - key: HyundaiNaviCameraSlowdown
+    widget: toggle
+    title: Slow Down for Navigation Speed Cameras
+    description: Palisade / Telluride 2023-24 HDA II only. Slows down to the limit of the speed camera the car's own navigation is warning about, then returns to the set speed.
+    enablement:
+    - $ref: '#/macros/longitudinal'
 - id: subaru
   title: Subaru Settings
   description: ''

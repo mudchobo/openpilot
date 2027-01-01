@@ -2216,6 +2216,19 @@
               "type": "offroad_only"
             }
           ]
+        },
+        {
+          "key": "HyundaiNaviCameraSlowdown",
+          "widget": "toggle",
+          "title": "Slow Down for Navigation Speed Cameras",
+          "description": "Palisade / Telluride 2023-24 HDA II only. Slows down to the limit of the speed camera the car's own navigation is warning about, then returns to the set speed.",
+          "enablement": [
+            {
+              "type": "capability",
+              "field": "has_longitudinal_control",
+              "equals": true
+            }
+          ]
         }
       ]
     },
