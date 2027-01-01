@@ -124,6 +124,9 @@ sunnypilot 기반으로 돌아갈 때는 같은 자리에서 `pal23-hda2`를 고
   (예: sunnypilot opendbc의 `opendbc/safety/can.h`, 남으면 `redefinition of 'dlc_to_len'`으로 빌드 실패)도 지웁니다.
   모든 작업은 staging overlay에서 하므로, 실패하면 지금 버전 그대로 부팅됩니다.
 - carrot에서는 `SoftwareMenu`가 켜져 있을 때만 `updated`가 돕니다(기본값 1).
+- carrot의 빌드 결과물은 sunnypilot의 서브모듈 자리(`panda`, `opendbc_repo` 등)에 남고 `git clean`도 지우지 않아서,
+  2027-01-02 이전 버전에서는 sunnypilot으로 전환할 때 `already exists and is not an empty directory`로 실패했습니다.
+  지금은 `updated`가 서브모듈을 받기 전에 지웁니다(`openpilot/system/updated/submodules.py`).
 - sunnypilot → carrot으로 바꾸면 `panda/.git`, `opendbc_repo/.git` 같은 서브모듈 연결 파일이 남습니다. 빌드에는
   영향이 없습니다. carrot → sunnypilot으로 돌아가면 서브모듈 안에 carrot 빌드 결과물(무시된 파일)이 남을 수
   있습니다. 빌드가 꼬이면 `git submodule foreach --recursive git clean -xdff`로 지웁니다.
