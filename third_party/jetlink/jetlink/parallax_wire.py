@@ -1,16 +1,18 @@
 """Jetlink v2 payload for the pinned stateful Big + Parallax graph."""
 import hashlib
 import logging
+import struct
 import time
+import zlib
 
 import numpy as np
 
 from jetlink.output_projection import canonical
 
 # The ONNX and the reply shape are shared with older policies. Require a matching HELLO.
-STANDARD_CAPABILITY = 'carrot_parallax_v446_ready1'
-NOO_CAPABILITY = 'carrot_springbock_noo_v8_px446_ready1'
-WEIGHTS_SHA = 'b339df9b9a148a5cd162af8d749e124679d18f6e7848a74629746888d76ce60a'
+STANDARD_CAPABILITY = 'carrot_parallax_v447_ready1'
+NOO_CAPABILITY = 'carrot_springbock_noo_v8_px447_ready1'
+WEIGHTS_SHA = 'f311456312413088fd510b1114c78d3d9fee3af8d1f137e558ce619da08658f5'
 MODEL_SHA = '74830595ed4276e9b897b3a38bb214f93fa58e684e1d1ccd3ee47241813e8be9'
 SPEC_SHA = '50f643820370cb61799f1c871b71ee3753ba517cc5e00a5813b1065a84cd2900'
 
@@ -61,18 +63,82 @@ def compact_noo(packed, spec):
   return packed[:offset], memoryview(image.astype('<u2')).cast('B')
 
 
-def expand_noo(packed, spec):
+def expand_noo(packed, spec, *, cached=None):
   offset = spec.packed_nbytes + PIXELS.start * 4
-  if len(packed) not in (offset, offset + 65536):
+  if len(packed) not in (offset, offset + 65536) or (cached is not None and len(packed) != offset):
     raise ValueError('Invalid NOO request length')
   route = np.frombuffer(packed, '<f4', 4, spec.packed_nbytes + ROUTE.start * 4)
-  if bool(route.any()) != (len(packed) > offset):
+  pixels = packed[offset:] if cached is None else cached
+  if bool(route.any()) != bool(len(pixels)):
     raise ValueError('NOO map and route disagree')
   result = np.zeros(spec.packed_nelem + PIXELS.stop, '<f4')
   result.view('u1')[:offset] = np.frombuffer(packed, 'u1', offset)
-  if len(packed) > offset:
-    result[-32768:] = np.frombuffer(packed, '<u2', 32768, offset)
+  if len(pixels):
+    result[-32768:] = np.frombuffer(pixels, '<u2', 32768)
   return memoryview(result).cast('B')
+
+
+# Negotiated separately from the v8 model contract. Full updates and clears
+# retain the original format. Only a reference changes the inference payload.
+MAP_CAPABILITY = 'carrot_noo_v8_map_ref_v1'
+MAP_REF_FLAG = 1 << 8
+_MAP_REF = struct.Struct('<II')  # frame of the full update, CRC32 of its pixels
+
+
+class NooMaps:
+  """One session-local snapshot. References never extend its lifetime."""
+  def __init__(self, clock=time.monotonic):
+    self.clock = clock
+    self.clear()
+
+  def clear(self):
+    self.pixels = self.previous = None
+
+  def _current(self, prefix, spec, frame, reset, lifetime):
+    start = spec.packed_nbytes + ROUTE.start * 4
+    route = bytes(prefix[start:start + 16])
+    now = self.clock()
+    if (reset or self.pixels is None or frame != (self.previous + 1) & 0xffffffff or
+        route != self.route or not 0 <= now - self.started < lifetime):
+      self.clear()
+    self.previous = frame
+    self.route = route
+    return now
+
+  def _remember(self, frame, now, pixels):
+    self.pixels = pixels
+    self.started = now
+    self.token = _MAP_REF.pack(frame, zlib.crc32(pixels))
+
+  def encode(self, parts, spec, frame, reset):
+    if len(parts) == 1:  # no fresh route from modeld
+      self.clear()
+      return parts, 0
+    prefix, image = parts
+    # Refresh early to leave transport margin within the receiver's 500 ms cap.
+    now = self._current(prefix, spec, frame, reset, .35)
+    pixels = bytes(image)
+    if self.pixels == pixels:
+      return (prefix, self.token), MAP_REF_FLAG
+    self._remember(frame, now, pixels)
+    return (prefix, pixels), 0
+
+  def decode(self, packed, spec, frame, reset, reference):
+    offset = spec.packed_nbytes + PIXELS.start * 4
+    now = self._current(packed, spec, frame, reset, .5)
+    if reference:
+      if self.pixels is None or len(packed) != offset + _MAP_REF.size or packed[offset:] != self.token:
+        self.clear()
+        raise ValueError('Invalid or expired NOO map reference')
+      # Restore only the map. The route, navigation vector and motion are current.
+      return expand_noo(packed[:offset], spec, cached=self.pixels)
+    result = expand_noo(packed, spec)
+    if len(packed) == offset:
+      self.clear()
+    else:
+      # The transport can reuse its receive buffer as soon as inference ends.
+      self._remember(frame, now, bytes(packed[offset:]))
+    return result
 
 
 def validate(spec):
@@ -134,7 +200,7 @@ class HostPolicy:
     from openpilot.selfdrive.modeld.parallax.rev425.context.v4 import V4Context
     from openpilot.selfdrive.modeld.parallax.rev425.heads.v4 import V4Head, WEIGHTS
     if hashlib.sha256(WEIGHTS.read_bytes()).hexdigest() != WEIGHTS_SHA:
-      raise ValueError('Parallax V4.4.6 weights do not match the USB policy')
+      raise ValueError('Parallax V4.4.7 weights do not match the USB policy')
     self.runner = ParallaxRunner(context=V4Context(max_bridge=1), heads=V4Head())
     self.next_log = 0.
 
@@ -171,7 +237,7 @@ class HostPolicy:
       strips, audio = sensors(sample)
       if strips is not None:
         self.runner.prepare_side(frame, strips)
-      # V4.4.6 forecasts from the preceding real frame. Finish this frame only
+      # V4.4.7 forecasts from the preceding real frame. Finish this frame only
       # after Springbock has returned its validated, unmodified camera row.
       # NOO route data is not a Navigation Alpha feature. Use the official no-map path.
       self.runner.nav = None
